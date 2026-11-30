@@ -32,10 +32,6 @@ public class PaymentsController {
      * <ul>
      *   <li>201 – all payments recorded, payer debited, payees credited</li>
      *   <li>400 – malformed JSON or Bean Validation failure (field errors listed in {@code errors})</li>
-     *   <li>404 – payer or a payee does not exist</li>
-     *   <li>409 – a request with the same Idempotency-Key is still in progress</li>
-     *   <li>422 – payer's balance does not cover the whole batch; nothing is paid</li>
-     *   <li>503 – could not get the firm's balance lock in time (heavy contention); safe to retry</li>
      * </ul>
      */
     @PostMapping("/bulk")
