@@ -23,7 +23,8 @@ public class PaymentLedger {
 
     /**
      *
-     * Debits money from the payer, credits payee and adds the payment
+     * Debits money from the payer, credits payee and adds the payment all
+     * in single transaction.
      */
     @Transactional
     public String record(ValidatedPaymentsBatch batch, Map<String, FirmBalance> lockedFirms) {
