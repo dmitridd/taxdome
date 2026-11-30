@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -24,6 +25,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -56,7 +58,7 @@ class BulkPaymentsIntegrationTest {
 
     @Test
     void validBatchReturns201AndMovesMoney() throws Exception {
-        mockMvc.perform(post("/api/payments/bulk").contentType(MediaType.APPLICATION_JSON).content("""
+        mockMvc.perform(bulk("""
                         {"payerFirmUUID": "%s", "paymentDetails": [
                           {"payeeFirmUUID": "%s", "amount": "120.50", "description": "Overflow returns"},
                           {"payeeFirmUUID": "%s", "amount": "30",     "description": "Referral fee"},
@@ -77,7 +79,7 @@ class BulkPaymentsIntegrationTest {
     @Test
     void batchExceedingBalanceReturns422AndChangesNothing() throws Exception {
         // Each payment alone is affordable (500.00 balance), together they are not.
-        mockMvc.perform(post("/api/payments/bulk").contentType(MediaType.APPLICATION_JSON).content("""
+        mockMvc.perform(bulk("""
                         {"payerFirmUUID": "%s", "paymentDetails": [
                           {"payeeFirmUUID": "%s", "amount": "300.00", "description": "a"},
                           {"payeeFirmUUID": "%s", "amount": "200.01", "description": "b"}
@@ -92,7 +94,7 @@ class BulkPaymentsIntegrationTest {
 
     @Test
     void batchSpendingExactBalanceSucceeds() throws Exception {
-        mockMvc.perform(post("/api/payments/bulk").contentType(MediaType.APPLICATION_JSON).content("""
+        mockMvc.perform(bulk("""
                         {"payerFirmUUID": "%s", "paymentDetails": [
                           {"payeeFirmUUID": "%s", "amount": "500.00", "description": "everything"}
                         ]}
@@ -103,7 +105,7 @@ class BulkPaymentsIntegrationTest {
 
     @Test
     void unknownPayeeReturns404AndChangesNothing() throws Exception {
-        mockMvc.perform(post("/api/payments/bulk").contentType(MediaType.APPLICATION_JSON).content("""
+        mockMvc.perform(bulk("""
                         {"payerFirmUUID": "%s", "paymentDetails": [
                           {"payeeFirmUUID": "%s", "amount": "1.00", "description": "ok"},
                           {"payeeFirmUUID": "00000000-0000-0000-0000-000000000000", "amount": "1.00", "description": "?"}
@@ -135,7 +137,7 @@ class BulkPaymentsIntegrationTest {
                  """.formatted(PINECREST, LOPEZ), "paymentDetails[0].description"},
         };
         for (String[] c : cases) {
-            mockMvc.perform(post("/api/payments/bulk").contentType(MediaType.APPLICATION_JSON).content(c[0]))
+            mockMvc.perform(bulk(c[0]))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.title").value("Invalid payment request"))
                     .andExpect(jsonPath("$.errors[*].field").value(org.hamcrest.Matchers.hasItem(c[1])));
@@ -146,7 +148,7 @@ class BulkPaymentsIntegrationTest {
 
     @Test
     void allViolationsAreReportedAtOnce() throws Exception {
-        mockMvc.perform(post("/api/payments/bulk").contentType(MediaType.APPLICATION_JSON).content("""
+        mockMvc.perform(bulk("""
                         {"payerFirmUUID": "nope", "paymentDetails": [
                           {"payeeFirmUUID": "%s", "amount": "-1", "description": ""}
                         ]}
@@ -160,7 +162,7 @@ class BulkPaymentsIntegrationTest {
     @Test
     void unparseableBodyReturns400() throws Exception {
         for (String b : new String[]{"{not json", body(PINECREST, LOPEZ, "abc")}) {
-            mockMvc.perform(post("/api/payments/bulk").contentType(MediaType.APPLICATION_JSON).content(b))
+            mockMvc.perform(bulk(b))
                     .andExpect(status().isBadRequest());
         }
         assertBalancesUnchanged();
@@ -168,8 +170,7 @@ class BulkPaymentsIntegrationTest {
 
     @Test
     void uppercaseUuidsAreAccepted() throws Exception {
-        mockMvc.perform(post("/api/payments/bulk").contentType(MediaType.APPLICATION_JSON)
-                        .content(body(PINECREST.toUpperCase(), LOPEZ.toUpperCase(), "1.00")))
+        mockMvc.perform(bulk(body(PINECREST.toUpperCase(), LOPEZ.toUpperCase(), "1.00")))
                 .andExpect(status().isCreated());
         assertThat(balance(LOPEZ)).isEqualTo(50_000 + 100);
     }
@@ -240,6 +241,16 @@ class BulkPaymentsIntegrationTest {
     }
 
     @Test
+    void missingKeyReturns400AndPaysNothing() throws Exception {
+        mockMvc.perform(post("/api/payments/bulk").contentType(MediaType.APPLICATION_JSON)
+                        .content(body(PINECREST, LOPEZ, "1.00")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[*].field").value(org.hamcrest.Matchers.hasItem("Idempotency-Key")));
+        assertBalancesUnchanged();
+        assertThat(paymentsCount()).isZero();
+    }
+
+    @Test
     void invalidKeyReturns400() throws Exception {
         for (String key : new String[]{"x".repeat(256), "has space"}) {
             mockMvc.perform(bulk(key, body(PINECREST, LOPEZ, "1.00")))
@@ -287,7 +298,7 @@ class BulkPaymentsIntegrationTest {
         List<Callable<Boolean>> tasks = new ArrayList<>();
         for (int i = 0; i < requests; i++) {
             ValidatedPaymentsBatch batch = ValidatedPaymentsBatch.from(request(LOPEZ, NAIR, "10.00"));
-            tasks.add(() -> processor.process(batch, null) instanceof BulkPaymentOutcome.Paid);
+            tasks.add(() -> processor.process(batch, newKey()) instanceof BulkPaymentOutcome.Paid);
         }
 
         List<Boolean> results = runConcurrently(tasks);
@@ -313,7 +324,7 @@ class BulkPaymentsIntegrationTest {
                 case 1 -> ValidatedPaymentsBatch.from(request(LOPEZ, PINECREST, "1.00", NAIR, "1.00"));
                 default -> ValidatedPaymentsBatch.from(request(NAIR, LOPEZ, "3.00", PINECREST, "1.00"));
             };
-            tasks.add(() -> processor.process(batch, null) instanceof BulkPaymentOutcome.Paid);
+            tasks.add(() -> processor.process(batch, newKey()) instanceof BulkPaymentOutcome.Paid);
         }
 
         List<Boolean> results = runConcurrently(tasks);
@@ -359,9 +370,18 @@ class BulkPaymentsIntegrationTest {
         return new PaymentsBatchRequest(payer, details);
     }
 
-    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder bulk(String key, String body) {
+    /** Bulk request with a fresh, unique Idempotency-Key (the header is required). */
+    private static MockHttpServletRequestBuilder bulk(String body) {
+        return bulk(newKey(), body);
+    }
+
+    private static MockHttpServletRequestBuilder bulk(String key, String body) {
         return post("/api/payments/bulk").contentType(MediaType.APPLICATION_JSON)
                 .header(PaymentsController.IDEMPOTENCY_KEY, key).content(body);
+    }
+
+    private static String newKey() {
+        return UUID.randomUUID().toString();
     }
 
     private static String body(String payer, String payee, String amount) {
