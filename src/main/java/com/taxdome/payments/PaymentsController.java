@@ -21,7 +21,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class PaymentsController {
 
     public static final String IDEMPOTENCY_KEY = "Idempotency-Key";
-    public static final String IDEMPOTENT_REPLAYED = "Idempotent-Replayed";
 
     private final BulkPaymentProcessor bulkPaymentProcessor;
     /**
@@ -49,14 +48,8 @@ public class PaymentsController {
 
         BulkPaymentOutcome result = bulkPaymentProcessor.process(ValidatedPaymentsBatch.from(request), idempotencyKey);
         return switch (result) {
-            case BulkPaymentOutcome.Paid paid -> {
-                var responseEntityBuilder = ResponseEntity.created(URI.create("/api/payments/batches/" + paid.response().batchId()));
-                if (paid.replayed()) {
-                    responseEntityBuilder.header(IDEMPOTENT_REPLAYED, "true");
-                }
-                yield responseEntityBuilder.body(paid.response());
-            }
-            case BulkPaymentOutcome.Denied denied -> ResponseEntity.status(HttpStatusCode.valueOf(422)).build();
+            case BulkPaymentOutcome.Paid paid -> ResponseEntity.created(URI.create("/api/payments/batches/" + paid.response().batchId())).body(paid.response());
+            case BulkPaymentOutcome.Denied ignores -> ResponseEntity.status(HttpStatusCode.valueOf(422)).build();
         };
     }
 }

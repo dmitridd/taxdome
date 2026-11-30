@@ -5,14 +5,11 @@ package com.taxdome.payments;
  * but returned from an earlier request with the same {@code Idempotency-Key}.
  */
 public sealed interface BulkPaymentOutcome {
-
-    boolean replayed();
-
     /** All payments were made (201). */
-    record Paid(PaymentsBatchResponse response, boolean replayed) implements BulkPaymentOutcome {
+    record Paid(PaymentsBatchResponse response) implements BulkPaymentOutcome {
     }
 
     /** The payer's balance did not cover the batch; nothing was paid (422). */
-    record Denied(String payerFirmUuid, boolean replayed) implements BulkPaymentOutcome {
+    record Denied(String payerFirmUuid) implements BulkPaymentOutcome {
     }
 }

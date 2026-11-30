@@ -181,13 +181,11 @@ class BulkPaymentsIntegrationTest {
         String key = "batch-2026-11-30-001";
         String first = mockMvc.perform(bulk(key, body(PINECREST, LOPEZ, "10.00")))
                 .andExpect(status().isCreated())
-                .andExpect(header().doesNotExist(PaymentsController.IDEMPOTENT_REPLAYED))
                 .andReturn().getResponse().getContentAsString();
 
         // Same request, amount written differently and UUID in upper case: still the same request.
         String second = mockMvc.perform(bulk(key, body(PINECREST.toUpperCase(), LOPEZ, "10")))
                 .andExpect(status().isCreated())
-                .andExpect(header().string(PaymentsController.IDEMPOTENT_REPLAYED, "true"))
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(second).isEqualTo(first);
@@ -203,7 +201,6 @@ class BulkPaymentsIntegrationTest {
         // The body is not compared: the key alone identifies the request.
         mockMvc.perform(bulk("k1", body(PINECREST, LOPEZ, "11.00")))
                 .andExpect(status().isCreated())
-                .andExpect(header().string(PaymentsController.IDEMPOTENT_REPLAYED, "true"))
                 .andExpect(jsonPath("$.totalAmount").value("10.00"));
         assertThat(paymentsCount()).isEqualTo(1);
         assertThat(balance(PINECREST)).isEqualTo(5_000_000 - 1_000);
@@ -218,8 +215,7 @@ class BulkPaymentsIntegrationTest {
         // A retry of the denied request must not silently turn into a payment. Replayed denials carry no
         // Idempotent-Replayed header: the controller returns a bare 422 for every denial.
         mockMvc.perform(bulk("k1", body(LOPEZ, NAIR, "600.00")))
-                .andExpect(status().isUnprocessableContent())
-                .andExpect(header().doesNotExist(PaymentsController.IDEMPOTENT_REPLAYED));
+                .andExpect(status().isUnprocessableContent());
         assertThat(paymentsCount()).isZero();
         assertThat(balance(LOPEZ)).isEqualTo(100_000);
 
@@ -231,8 +227,7 @@ class BulkPaymentsIntegrationTest {
     void keysAreScopedToThePayer() throws Exception {
         mockMvc.perform(bulk("shared", body(PINECREST, NAIR, "1.00"))).andExpect(status().isCreated());
         mockMvc.perform(bulk("shared", body(LOPEZ, NAIR, "1.00")))
-                .andExpect(status().isCreated())
-                .andExpect(header().doesNotExist(PaymentsController.IDEMPOTENT_REPLAYED));
+                .andExpect(status().isCreated());
         assertThat(paymentsCount()).isEqualTo(2);
     }
 
@@ -275,7 +270,6 @@ class BulkPaymentsIntegrationTest {
         assertThat(outcomes).allMatch(o -> o instanceof BulkPaymentOutcome.Paid);
         assertThat(outcomes.stream().map(o -> ((BulkPaymentOutcome.Paid) o).response().batchId()).distinct())
                 .hasSize(1);
-        assertThat(outcomes.stream().filter(o -> !o.replayed())).hasSize(1);
         assertThat(paymentsCount()).isEqualTo(2);
         assertThat(balance(PINECREST)).isEqualTo(5_000_000 - 1_500);
     }

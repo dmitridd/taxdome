@@ -39,10 +39,10 @@ public class BulkPaymentProcessor {
         BulkPaymentOutcome outcome;
         if (check.sufficient()) {
             String batchId = paymentLedger.record(batch, check.lockedFirms());
-            outcome = new BulkPaymentOutcome.Paid(createPaymentBatchResponse(batchId, payer, batch.payments().size(), batch.totalAmountInCents()), false);
+            outcome = new BulkPaymentOutcome.Paid(createPaymentBatchResponse(batchId, payer, batch.payments().size(), batch.totalAmountInCents()));
         } else {
             // Denied: nothing was written except the key row, so committing stores the 422 for later retries.
-            outcome = new BulkPaymentOutcome.Denied(payer, false);
+            outcome = new BulkPaymentOutcome.Denied(payer);
         }
 
         if (idempotencyKey != null) {
@@ -50,7 +50,7 @@ public class BulkPaymentProcessor {
                 case BulkPaymentOutcome.Paid p -> idempotencyRepository.complete(payer, idempotencyKey,
                         IdempotencyRecord.Outcome.PAID, p.response().batchId(),
                         batch.payments().size(), batch.totalAmountInCents());
-                case BulkPaymentOutcome.Denied d -> idempotencyRepository.complete(payer, idempotencyKey,
+                case BulkPaymentOutcome.Denied ignored -> idempotencyRepository.complete(payer, idempotencyKey,
                         IdempotencyRecord.Outcome.INSUFFICIENT_FUNDS, null, null, null);
             }
         }
@@ -66,8 +66,8 @@ public class BulkPaymentProcessor {
                 .orElseThrow(() -> new IdempotencyKeyInProgressException(key));
         return switch (stored.outcome()) {
             case PAID -> new BulkPaymentOutcome.Paid(
-                    createPaymentBatchResponse(stored.batchId(), batch.payerFirmUuid(), stored.paymentsCount(), stored.totalCents()), true);
-            case INSUFFICIENT_FUNDS -> new BulkPaymentOutcome.Denied(batch.payerFirmUuid(), true);
+                    createPaymentBatchResponse(stored.batchId(), batch.payerFirmUuid(), stored.paymentsCount(), stored.totalCents()));
+            case INSUFFICIENT_FUNDS -> new BulkPaymentOutcome.Denied(batch.payerFirmUuid());
             case null -> throw new IdempotencyKeyInProgressException(key);
         };
     }
