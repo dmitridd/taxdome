@@ -146,7 +146,6 @@ Checking and moving money are deliberately separate, so each part is easy to rea
 | **Validate before touching the database** | Bad requests are rejected cheaply and never hold locks. | Firm existence and balance can only be checked later, under lock. |
 | **Money stored as whole cents** | No rounding errors, unlike floating-point numbers. | Amounts with more than 2 decimals are rejected rather than rounded. |
 | **Limits: 1,000 payments, 13-digit amounts** | Keeps each request short (locks are held briefly) and makes overflow impossible. | Very large payouts need several requests. |
-| **Idempotency key is optional** | Doesn't break simple clients or manual use. | Clients that skip it get no retry protection. |
 | **Denials are remembered per key** | A retry must give the same answer as the original. A delayed "yes" could surprise the payer. | Clients must use a new key to try again after a top-up. |
 | **Request content is not compared on key reuse** | Not needed yet; keeps storage and logic simple. | A client bug that reuses a key for a different batch is silently answered with the old result instead of an error. |
 | **Keys scoped per paying firm** | Firms generate keys independently, so collisions between firms must not matter. | None in practice. |

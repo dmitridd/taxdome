@@ -3,10 +3,10 @@ package com.taxdome.payments;
 import java.net.URI;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -43,7 +43,7 @@ public class PaymentsController {
             @RequestHeader(name = IDEMPOTENCY_KEY, required = false)
             @Size(min = 1, max = 255)
             @Pattern(regexp = "[\\x21-\\x7E]+", message = "must contain only visible ASCII characters")
-            @Nullable String idempotencyKey,
+            @NotEmpty String idempotencyKey,
             @Valid @RequestBody PaymentsBatchRequest request) {
 
         BulkPaymentOutcome result = bulkPaymentProcessor.process(ValidatedPaymentsBatch.from(request), idempotencyKey);
